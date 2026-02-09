@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>U-Bahn Live</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background-color: black;
+    color: white;
+    margin: 0;
+    padding: 0;
+  }
+  #meldungBox {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(255,0,0,0.8);
+    padding: 10px 15px;
+    border-radius: 5px;
+    font-weight: bold;
+    z-index: 1000;
+    max-width: 300px;
+  }
+  #departures {
+    margin-top: 80px;
+    padding: 20px;
+  }
+  .departureRow {
+    margin-bottom: 10px;
+    font-size: 20px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Meldungen links oben -->
+<div id="meldungBox"></div>
+
+<!-- Abfahrten -->
+<div id="departures"></div>
+
+<script>
+const STOP_ID = "DEINE_RBL_NUMMER"; // Hier deine Station einsetzen
+const API_URL = `https://www.wienerlinien.at/ogd_realtime/monitor?rbl=${STOP_ID}`;
+
+let currentMessages = [];
+let messageIndex = 0;
+
+/* ===============================
+   🚇 U1 Abfahrten – ultra-live
+================================= */
+async function loadDepartures() {
+    try {
+        const response = await fetch(API_URL + "&_=" + Date.now(), {
+            cache: "no-store"
+        });
+        const data = await response.json();
+        updateDepartures(data);
+    } catch (error) {
+        console.log("Departure Fehler:", error);
+    }
+}
+setInterval(loadDepartures, 800);
+loadDepartures();
+
+function updateDepartures(data) {
+    const container = document.getElementById("departures");
+    container.innerHTML = "";
+
+    const monitors = data?.data?.monitors || [];
+    monitors.forEach(monitor => {
+        monitor.lines.forEach(line => {
+            if (line.name === "U1") { // Nur U1
+                line.departures.departure.forEach(dep => {
+                    let countdown = dep.departureTime.countdown;
+                    if (countdown < 0) return;
+                    const row = document.createElement("div");
+                    row.className = "departureRow";
+                    if (countdown === 0) {
+                        row.innerHTML = `<span>${line.towards}</span> <span>—</span>`;
+                    } else {
+                        row.innerHTML = `<span>${line.towards}</span> <span>${countdown} min</span>`;
+                    }
+                    container.appendChild(row);
+                });
+            }
+        });
+    });
+}
+
+/* ===============================
+   📢 Meldungen – alle U-Bahnen
+================================= */
+async function loadMessages() {
+    try {
+        const response = await fetch(API_URL + "&_=" + Date.now(), {
+            cache: "no-store"
+        });
+        const data = await response.json();
+        updateMessages(data);
+    } catch (error) {
+        console.log("Message Fehler:", error);
+    }
+}
+setInterval(loadMessages, 5000);
+loadMessages();
+
+function updateMessages(data) {
+    const infos = data?.data?.trafficInfos || [];
+
+    // Nur aktive U-Bahn Meldungen (U1–U6)
+    const active = infos.filter(info => {
+        const betrifftUBahn =
+            info.relatedLines &&
+            info.relatedLines.some(l => /^U[1-6]$/.test(l.name));
+        const istAktiv =
+            info.status === "active" ||
+            !info.validTo ||
+            new Date(info.validTo) > new Date();
+        return betrifftUBahn && istAktiv;
+    });
+
+    currentMessages = active.map(m => m.title);
+    messageIndex = 0;
+    rotateMessages();
+}
+
+/* ===============================
+   🔁 Meldungen wechseln alle 10s
+================================= */
+setInterval(() => {
+    if (currentMessages.length > 1) {
+        messageIndex = (messageIndex + 1) % currentMessages.length;
+        rotateMessages();
+    }
+}, 10000);
+
+function rotateMessages() {
+    const box = document.getElementById("meldungBox");
+    if (currentMessages.length > 0) {
+        box.innerText = currentMessages[messageIndex];
+        box.style.display = "block";
+    } else {
+        box.style.display = "none";
+    }
+}
+</script>
+
+</body>
+</html>
